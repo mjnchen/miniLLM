@@ -27,6 +27,7 @@ def save_checkpoint(
     step: int,
     loss: float,
     config: MiniLLMConfig,
+    best_val_loss: float = float("inf"),
 ):
     Path(config.checkpoint_dir).mkdir(parents=True, exist_ok=True)
     path = os.path.join(config.checkpoint_dir, f"step_{step:06d}.pt")
@@ -36,6 +37,7 @@ def save_checkpoint(
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
             "loss": loss,
+            "best_val_loss": best_val_loss,
             "config": config,
         },
         path,

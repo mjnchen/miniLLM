@@ -23,30 +23,68 @@ pip install -r requirements.txt
 
 ## Quick start
 
-**Verify your setup** (no data download, runs in seconds):
+**1. Verify your setup** (no data download, runs in seconds):
 ```bash
 python scripts/smoke_test.py
 ```
 
-This checks imports, model construction, a forward/backward pass on dummy data, and a
-short generation loop. Run it after setup or whenever you change the architecture.
-
-**Train the model:**
+**2. Download and tokenize the dataset:**
 ```bash
-python scripts/train.py
+python scripts/prepare_data.py
 ```
 
-Training downloads the [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories)
-dataset on first run (~500 MB). You'll see a progress bar with the current loss. Every 500
-steps the script prints validation loss, perplexity, and a generated text sample so you can
-watch the model improve in real time.
+This downloads [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories)
+(~500 MB) and tokenizes it. The raw stories are saved as JSONL files you can inspect,
+and the tokenized data is saved as `.pt` tensors:
 
-**Generate text from a checkpoint:**
+```
+data/
+├── raw/
+│   ├── train.jsonl          # 2.1M stories as readable JSON
+│   └── validation.jsonl     # 22K stories
+└── tokenized/
+    ├── train.pt             # ~472M tokens as a flat tensor
+    └── validation.pt        # ~4.7M tokens
+```
+
+You can inspect the raw data with:
+```bash
+head -5 data/raw/train.jsonl | python -m json.tool
+```
+
+Or the tokenized data in Python:
+```python
+import torch
+from minillm.tokenizer import Tokenizer
+data = torch.load("data/tokenized/train.pt", weights_only=True)
+tok = Tokenizer(10_000)
+print(tok.decode(data[:100].tolist()))  # first 100 tokens
+```
+
+**3. Train the model:**
+```bash
+python scripts/train.py                         # full run (10k steps)
+python scripts/train.py --max-steps 500         # train 500 steps then stop
+```
+
+Every 500 steps the script prints validation loss, perplexity, and a generated text
+sample so you can watch the model improve in real time.
+
+**4. Resume training from a checkpoint:**
+```bash
+python scripts/train.py --resume checkpoints/step_000500.pt                     # resume to 10k
+python scripts/train.py --resume checkpoints/step_000500.pt --max-steps 2000    # resume to 2k
+```
+
+Checkpoints save the full model state, optimizer state, and training progress so
+training picks up exactly where it left off.
+
+**5. Generate text from a checkpoint:**
 ```bash
 python scripts/generate.py --checkpoint checkpoints/step_010000.pt --prompt "Once upon a time"
 ```
 
-**Interactive mode:**
+**6. Interactive mode:**
 ```bash
 python scripts/generate.py --checkpoint checkpoints/step_010000.pt --interactive
 ```
@@ -96,8 +134,8 @@ This project is designed to be read bottom-up. Here's the suggested order:
 6. **`minillm/tokenizer.py`** -- How text becomes numbers. Wraps tiktoken's BPE
    tokenizer with a vocab cap.
 
-7. **`minillm/dataset.py`** -- How training data is prepared: tokenize everything,
-   concatenate into one long tensor, serve random windows with input/target shifted by 1.
+7. **`minillm/dataset.py`** -- How pre-tokenized data is loaded from disk and
+   served as random sliding windows with input/target shifted by 1.
 
 8. **`minillm/generate.py`** -- Autoregressive generation. Follow how the model
    predicts one token at a time, and how temperature, top-k, and top-p shape the
@@ -158,15 +196,19 @@ miniLLM/
 │   ├── test_model.py          # Full model: shapes, loss, backward, weight tying
 │   ├── test_generate.py       # Generation loop: length, determinism
 │   └── test_utils.py          # LR schedule, perplexity
+├── data/                          # Created by prepare_data.py (git-ignored)
+│   ├── raw/                       # Human-readable JSONL files
+│   └── tokenized/                 # Pre-tokenized .pt tensors
 ├── scripts/
-│   ├── train.py               # Training entry point
-│   ├── generate.py            # Generation entry point
-│   └── smoke_test.py          # Quick sanity check (no data needed)
+│   ├── prepare_data.py            # Download + tokenize data
+│   ├── train.py                   # Training (supports --resume, --max-steps)
+│   ├── generate.py                # Generation entry point
+│   └── smoke_test.py              # Quick sanity check (no data needed)
 └── minillm/
     ├── __init__.py
     ├── config.py              # All hyperparameters in one dataclass
     ├── tokenizer.py           # BPE tokenizer (wraps tiktoken)
-    ├── dataset.py             # Data loading and batching
+    ├── dataset.py             # Loads pre-tokenized data, serves sliding windows
     ├── generate.py            # Generation logic (temperature, top-k, top-p)
     ├── utils.py               # LR scheduling, checkpointing, evaluation
     └── model/
