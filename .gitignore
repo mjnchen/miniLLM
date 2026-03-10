@@ -1,0 +1,8 @@
+.venv-minillm/
+__pycache__/
+*.pyc
+checkpoints/
+*.pt
+.DS_Store
+data/
+*.cache
