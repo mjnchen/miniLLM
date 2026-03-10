@@ -1,34 +1,35 @@
+from pathlib import Path
+
 import torch
 from torch.utils.data import Dataset, DataLoader
-from datasets import load_dataset
 
 from minillm.config import MiniLLMConfig
-from minillm.tokenizer import Tokenizer
+
+TOKENIZED_DIR = Path("data/tokenized")
 
 
-class TinyStoriesDataset(Dataset):
+class TokenizedDataset(Dataset):
     """
-    Loads TinyStories, tokenizes the full split, concatenates all tokens into
-    one flat tensor, then serves random (context_length)-sized windows.
+    Loads pre-tokenized data from a .pt file and serves sliding-window
+    (context_length)-sized chunks.
 
     Input:  tokens[i : i + context_length]
     Target: tokens[i + 1 : i + context_length + 1]   (shifted by 1)
     """
 
-    def __init__(self, split: str, config: MiniLLMConfig, tokenizer: Tokenizer):
+    def __init__(self, split: str, config: MiniLLMConfig):
         super().__init__()
         self.context_length = config.context_length
 
-        print(f"Loading {split} split of {config.dataset_name}...")
-        ds = load_dataset(config.dataset_name, split=split)
+        path = TOKENIZED_DIR / f"{split}.pt"
+        if not path.exists():
+            raise FileNotFoundError(
+                f"{path} not found. Run 'python scripts/prepare_data.py' first."
+            )
 
-        print(f"Tokenizing {len(ds)} examples...")
-        all_tokens: list[int] = []
-        for example in ds:
-            all_tokens.extend(tokenizer.encode(example["text"]))
-
-        self.data = torch.tensor(all_tokens, dtype=torch.long)
-        print(f"Total tokens ({split}): {len(self.data):,}")
+        print(f"Loading pre-tokenized {split} data from {path}...")
+        self.data = torch.load(path, weights_only=True)
+        print(f"  {len(self.data):,} tokens loaded")
 
     def __len__(self) -> int:
         return len(self.data) - self.context_length
@@ -40,12 +41,9 @@ class TinyStoriesDataset(Dataset):
         return x, y
 
 
-def create_dataloaders(
-    config: MiniLLMConfig,
-    tokenizer: Tokenizer,
-) -> tuple[DataLoader, DataLoader]:
-    train_ds = TinyStoriesDataset("train", config, tokenizer)
-    val_ds = TinyStoriesDataset("validation", config, tokenizer)
+def create_dataloaders(config: MiniLLMConfig) -> tuple[DataLoader, DataLoader]:
+    train_ds = TokenizedDataset("train", config)
+    val_ds = TokenizedDataset("validation", config)
 
     train_loader = DataLoader(
         train_ds,

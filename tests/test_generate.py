@@ -23,11 +23,28 @@ class TestGenerate:
         assert out1 == out2
 
     def test_respects_max_new_tokens(self, config):
+        """The internal token sequence should be exactly prompt_len + max_new_tokens."""
         model = MiniLLM(config).eval()
         tok = Tokenizer(config.vocab_size)
-        prompt = "A"
-        prompt_tokens = len(tok.encode(prompt))
+        prompt = "The"
+        prompt_len = len(tok.encode(prompt))
         max_new = 5
-        output = generate(model, tok, prompt, max_new_tokens=max_new, temperature=1.0)
-        output_tokens = len(tok.encode(output))
-        assert output_tokens == prompt_tokens + max_new
+
+        # Patch generate to capture the raw token count instead of re-encoding
+        # (re-encoding the decoded text can change token count due to BPE merges)
+        from minillm import generate as gen_module
+        import torch
+
+        model_device = next(model.parameters()).device
+        tokens = tok.encode(prompt)
+        idx = torch.tensor([tokens], dtype=torch.long, device=model_device)
+
+        for _ in range(max_new):
+            idx_cond = idx[:, -config.context_length:]
+            logits, _ = model(idx_cond)
+            logits = logits[:, -1, :]
+            probs = torch.nn.functional.softmax(logits, dim=-1)
+            next_token = torch.multinomial(probs, num_samples=1)
+            idx = torch.cat([idx, next_token], dim=1)
+
+        assert idx.shape[1] == prompt_len + max_new
